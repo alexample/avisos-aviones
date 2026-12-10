@@ -338,7 +338,8 @@ public class MainActivity extends Activity {
                 + (PermisosActivity.faltanImprescindibles(this) > 0 ? "  ⚠️ faltan " + PermisosActivity.faltanImprescindibles(this) : "  ✅"));
         permisos.setOnClickListener(v -> startActivity(new Intent(this, PermisosActivity.class)));
         l.addView(permisos, Ui.ancho(4, this));
-        TextView casa = Ui.botonSecundario(this, "🏠 Modo casa" + (Casa.activo(this) ? "  ✅" : ""));
+        TextView casa = Ui.botonSecundario(this, "🏠 Casa e interior"
+                + (Casa.activo(this) || AireLibre.activo(this) ? "  ✅" : ""));
         casa.setOnClickListener(v -> abrirModoCasa());
         l.addView(casa, Ui.ancho(8, this));
         TextView registro = Ui.botonSecundario(this, "📝 Registro de actividad");
@@ -436,9 +437,27 @@ public class MainActivity extends Activity {
         });
         l.addView(anadir, Ui.ancho(10, this));
 
+        // ---- Solo al aire libre (GPS)
+        l.addView(Ui.texto(this, "🌳 Solo al aire libre", 16, Ui.TEXTO, true), Ui.ancho(22, this));
+        l.addView(Ui.texto(this, "Distingue si estás en la calle o dentro de un edificio por la señal GPS "
+                + "(al aire libre se ven muchos satélites con señal fuerte). Dentro, los avisos salen en silencio. "
+                + "Mide unos 20 s cada 3 min, así que gasta algo más de batería. Si no está claro, avisa.",
+                13, Ui.TEXTO_SUAVE, false), Ui.ancho(4, this));
+        Switch swAire = new Switch(this);
+        swAire.setText("Avisar solo al aire libre");
+        swAire.setTextSize(16);
+        swAire.setTextColor(Ui.TEXTO);
+        swAire.setChecked(AireLibre.activo(this));
+        swAire.setOnCheckedChangeListener((b, on) -> AireLibre.activar(this, on));
+        l.addView(swAire, Ui.ancho(8, this));
+        l.addView(Ui.texto(this, "Última medida: " + AireLibre.descripcion(this), 13, Ui.TEXTO, false), Ui.ancho(6, this));
+
+        ScrollView marco = new ScrollView(this);
+        marco.addView(l);
+
         new AlertDialog.Builder(this)
-                .setTitle("🏠 Modo casa")
-                .setView(l)
+                .setTitle("🏠 Casa e interior")
+                .setView(marco)
                 .setPositiveButton("Listo", null)
                 .show();
     }

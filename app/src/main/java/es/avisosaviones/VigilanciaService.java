@@ -63,6 +63,7 @@ public class VigilanciaService extends Service {
     private final Map<String, Long> avisados = new HashMap<>();
     private long ultimoAviso = 0;
     private long ultimoLogUbicacion = 0;
+    private AireLibre aire;
     private int idAviso = 100;
 
     private final LocationListener oyente = new LocationListener() {
@@ -105,6 +106,11 @@ public class VigilanciaService extends Service {
                 publicarEstado("Error: " + t.getMessage());
             }
             programarSiguiente(espera);
+            // ¿Al aire libre o en interior? Se mide cada pocos minutos con ~20 s de GPS
+            if (AireLibre.toca(VigilanciaService.this)) {
+                if (!wakeLock.isHeld()) wakeLock.acquire(25_000L);
+                aire.medir(handler);
+            }
         }
     };
 
@@ -168,6 +174,7 @@ public class VigilanciaService extends Service {
         });
         crearCanales();
         Casa.escuchar(this);
+        aire = new AireLibre(this);
         hilo = new HandlerThread("vigilancia");
         hilo.start();
         handler = new Handler(hilo.getLooper());
@@ -443,7 +450,7 @@ public class VigilanciaService extends Service {
             avisados.put(hex, ahora);
             avisar(a, av.heli, av.distKm, av.altM, av.distKm < 3, datosFr24,
                     (av.servicio.isEmpty() ? "" : Servicios.legible(av.servicio) + " · ") + "🔔 " + cumplida.nombre,
-                    Sonidos.canal(this, cumplida), null, Casa.enCasa(this) && !cumplida.tambienEnCasa);
+                    Sonidos.canal(this, cumplida), null, silenciar(cumplida));
             ultimoAviso = System.currentTimeMillis();
             // Tope de avisos NUEVOS por vuelta (los ya avisados no cuentan); el resto sale en la siguiente
             if (++enviados >= 10) { proximaS = 0; break; }
@@ -462,7 +469,8 @@ public class VigilanciaService extends Service {
                 : String.format(Locale.getDefault(), "Vigilando · %d %s (la más cercana a %s)",
                     cerca, cerca == 1 ? "aeronave" : "aeronaves", Alerta.km((float) masCerca));
         String ssidCasa = Casa.enCasa(this) ? Casa.ssidActual(this) : null;
-        String extra = (ssidCasa != null ? " · 🏠 en casa (" + ssidCasa + "): avisos en silencio" : "")
+        String extra = (ssidCasa != null ? " · 🏠 en casa (" + ssidCasa + "): avisos en silencio"
+                : AireLibre.dentro(this) ? " · 🏢 en interior: avisos en silencio" : "")
                 + (ultimoAviso > 0
                 ? " · último aviso " + new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(ultimoAviso)) : "")
                 + (errorAparato != null ? "\n⚠️ " + errorAparato : "");
@@ -502,7 +510,7 @@ public class VigilanciaService extends Service {
                         Alerta.km((float) (double) pa[4]), duracion((long) (t * 1000)));
                 avisar(a, av.heli, av.distKm, av.altM, false, datosFr24,
                         (av.servicio.isEmpty() ? "" : Servicios.legible(av.servicio) + " · ") + "🔔 " + al.nombre,
-                        Sonidos.canal(this, al), llegada, Casa.enCasa(this) && !al.tambienEnCasa);
+                        Sonidos.canal(this, al), llegada, silenciar(al));
                 ultimoAviso = System.currentTimeMillis();
             } catch (Exception ex) {
                 errorAparato = ex.getClass().getSimpleName() + ": " + ex.getMessage();
@@ -532,6 +540,11 @@ public class VigilanciaService extends Service {
     }
 
     private String ultimoTextoFijo = "";
+
+    /** En casa (wifi) o en interior (GPS), sin avisar; salvo las alertas que piden avisar igualmente. */
+    private boolean silenciar(Alerta al) {
+        return !al.tambienEnCasa && (Casa.enCasa(this) || AireLibre.dentro(this));
+    }
 
     /** De las alertas candidatas, la primera que cumple también ruta, exclusiones y número de vuelo. */
     private Alerta alertaCumplida(List<Alerta> candidatas, Alerta.Aeronave av, String[] datosFr24) {
@@ -890,7 +903,8 @@ public class VigilanciaService extends Service {
             e.put("callsign", indicativo);
             if (!vueloFr24.isEmpty()) e.put("vuelo", vueloFr24);
             e.put("dentro", dentro);
-            e.put("alerta", nombreAlerta + (silencio ? " · 🏠 en casa (sin avisar)" : ""));
+            e.put("alerta", nombreAlerta + (silencio
+                    ? (Casa.enCasa(this) ? " · 🏠 en casa (sin avisar)" : " · 🏢 en interior (sin avisar)") : ""));
             Registro.guardar(this, e);
         } catch (Exception ignored) {}
 
@@ -917,7 +931,8 @@ public class VigilanciaService extends Service {
 
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (silencio) {
-            Depuracion.log(this, "AVISO", "🏠 en casa, sin notificar: " + titulo + " · " + nombreAlerta);
+            Depuracion.log(this, "AVISO", (Casa.enCasa(this) ? "🏠 en casa" : "🏢 en interior")
+                    + ", sin notificar: " + titulo + " · " + nombreAlerta);
         } else {
             nm.notify(idAviso++, n);
             Depuracion.log(this, "AVISO", titulo + " · " + nombreAlerta + (llegada != null ? " · " + llegada : ""));
