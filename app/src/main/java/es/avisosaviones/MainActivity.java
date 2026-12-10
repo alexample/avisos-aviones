@@ -441,7 +441,8 @@ public class MainActivity extends Activity {
         l.addView(Ui.texto(this, "🌳 Solo al aire libre", 16, Ui.TEXTO, true), Ui.ancho(22, this));
         l.addView(Ui.texto(this, "Distingue si estás en la calle o dentro de un edificio por la señal GPS "
                 + "(al aire libre se ven muchos satélites con señal fuerte). Dentro, los avisos salen en silencio. "
-                + "Mide unos 20 s cada 3 min, así que gasta algo más de batería. Si no está claro, avisa.",
+                + "Enciende el GPS unos 20 s cada 3 min solo si te has movido; quieto o con el wifi de casa no lo usa. "
+                + "Si no está claro, avisa.",
                 13, Ui.TEXTO_SUAVE, false), Ui.ancho(4, this));
         Switch swAire = new Switch(this);
         swAire.setText("Avisar solo al aire libre");

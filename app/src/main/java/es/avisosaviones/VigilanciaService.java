@@ -107,9 +107,9 @@ public class VigilanciaService extends Service {
             }
             programarSiguiente(espera);
             // ¿Al aire libre o en interior? Se mide cada pocos minutos con ~20 s de GPS
-            if (AireLibre.toca(VigilanciaService.this)) {
+            if (AireLibre.toca(VigilanciaService.this, ultimaUbicacion)) {
                 if (!wakeLock.isHeld()) wakeLock.acquire(25_000L);
-                aire.medir(handler);
+                aire.medir(handler, ultimaUbicacion);
             }
         }
     };

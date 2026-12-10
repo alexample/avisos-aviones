@@ -26,6 +26,10 @@ final class AireLibre {
     private static final String ESTADO = "aire_estado";      // "fuera", "dentro" o ""
     private static final String HORA = "aire_hora";
     private static final String DETALLE = "aire_detalle";
+    private static final String CONFIRMADA = "aire_confirmada"; // última vez que se dio por buena sin medir
+    private static final String LAT = "aire_lat", LON = "aire_lon";
+    private static final long REUSAR_MAX_MS = 30 * 60_000L;   // quieto: la medida vale hasta 30 min
+    private static final float QUIETO_M = 100f;               // "no te has movido" = menos de 100 m
     private static final long MUESTRA_MS = 20_000L;
     static final long CADA_MS = 3 * 60_000L;                   // cada cuánto medir
     private static final long VALIDO_MS = 8 * 60_000L;         // una medida vale este tiempo
@@ -47,7 +51,7 @@ final class AireLibre {
     /** ¿Hay que silenciar por estar dentro? (si no se sabe, no se silencia: mejor avisar de más) */
     static boolean dentro(Context c) {
         if (!activo(c)) return false;
-        long hora = Ajustes.prefs(c).getLong(HORA, 0);
+        long hora = Math.max(Ajustes.prefs(c).getLong(HORA, 0), Ajustes.prefs(c).getLong(CONFIRMADA, 0));
         return "dentro".equals(Ajustes.prefs(c).getString(ESTADO, ""))
                 && System.currentTimeMillis() - hora < VALIDO_MS;
     }
@@ -55,15 +59,42 @@ final class AireLibre {
     /** "🌳 al aire libre (9 satélites fuertes, 36 dB) · hace 1 min" para mostrar. */
     static String descripcion(Context c) {
         String e = Ajustes.prefs(c).getString(ESTADO, "");
-        long hora = Ajustes.prefs(c).getLong(HORA, 0);
+        long hora = Math.max(Ajustes.prefs(c).getLong(HORA, 0), Ajustes.prefs(c).getLong(CONFIRMADA, 0));
         if (hora == 0) return "sin medir todavía";
         long min = (System.currentTimeMillis() - hora) / 60_000L;
         String que = "fuera".equals(e) ? "🌳 al aire libre" : "dentro".equals(e) ? "🏢 en interior" : "❔ no está claro";
         return que + " (" + Ajustes.prefs(c).getString(DETALLE, "") + ") · " + (min < 1 ? "ahora" : "hace " + min + " min");
     }
 
-    static boolean toca(Context c) {
-        return activo(c) && System.currentTimeMillis() - Ajustes.prefs(c).getLong(HORA, 0) >= CADA_MS;
+    /**
+     * ¿Hay que encender el GPS para medir? Para gastar poco:
+     *  - con el wifi de casa no hace falta: estás dentro;
+     *  - si no te has movido desde la última medida (ubicación por red, que ya se tiene), vale la anterior hasta 30 min.
+     */
+    static boolean toca(Context c, Location yo) {
+        if (!activo(c)) return false;
+        long ahora = System.currentTimeMillis();
+        long ultima = Math.max(Ajustes.prefs(c).getLong(HORA, 0), Ajustes.prefs(c).getLong(CONFIRMADA, 0));
+        if (ahora - ultima < CADA_MS) return false;
+
+        if (Casa.enCasa(c)) {
+            Ajustes.prefs(c).edit().putString(ESTADO, "dentro").putString(DETALLE, "wifi de casa, sin usar GPS")
+                    .putLong(HORA, ahora).apply();
+            return false;
+        }
+        String estado = Ajustes.prefs(c).getString(ESTADO, "");
+        long medida = Ajustes.prefs(c).getLong(HORA, 0);
+        if (yo != null && !estado.isEmpty() && ahora - medida < REUSAR_MAX_MS && Ajustes.prefs(c).contains(LAT)) {
+            float[] d = new float[1];
+            Location.distanceBetween(yo.getLatitude(), yo.getLongitude(),
+                    Ajustes.prefs(c).getFloat(LAT, 0), Ajustes.prefs(c).getFloat(LON, 0), d);
+            if (d[0] < QUIETO_M) {
+                Ajustes.prefs(c).edit().putLong(CONFIRMADA, ahora).apply();
+                Depuracion.log(c, "aire libre", "sin moverte (" + Math.round(d[0]) + " m): sigue " + descripcion(c));
+                return false;
+            }
+        }
+        return true;
     }
 
     private final GnssStatus.Callback estado = new GnssStatus.Callback() {
@@ -94,8 +125,11 @@ final class AireLibre {
     };
 
     /** Enciende el GPS unos segundos, mide la señal y guarda el resultado. */
-    void medir(Handler h) {
+    void medir(Handler h, Location yo) {
         if (midiendo) return;
+        if (yo != null) {
+            Ajustes.prefs(c).edit().putFloat(LAT, (float) yo.getLatitude()).putFloat(LON, (float) yo.getLongitude()).apply();
+        }
         if (c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
                 || !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
             guardar("", "GPS no disponible");
@@ -141,6 +175,6 @@ final class AireLibre {
 
     private void guardar(String e, String detalle) {
         Ajustes.prefs(c).edit().putString(ESTADO, e).putString(DETALLE, detalle)
-                .putLong(HORA, System.currentTimeMillis()).apply();
+                .putLong(HORA, System.currentTimeMillis()).remove(CONFIRMADA).apply();
     }
 }
