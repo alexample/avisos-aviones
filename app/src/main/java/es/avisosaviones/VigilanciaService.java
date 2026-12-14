@@ -541,6 +541,32 @@ public class VigilanciaService extends Service {
 
     private String ultimoTextoFijo = "";
 
+    /** Pone la foto (Planespotters.net, con el crédito del fotógrafo) en un aviso ya enviado. */
+    private void anadirFoto(NotificationManager nm, Notification.Builder nb, int id, String hex, String matricula, String texto) {
+        try {
+            Fotos.Foto f = Fotos.buscar(hex, matricula);
+            if (f == null) { Depuracion.log(this, "foto", "sin foto para " + hex + " / " + matricula); return; }
+            String credito = "📷 " + (f.fotografo.isEmpty() ? "Planespotters.net" : f.fotografo + " · Planespotters.net");
+            nb.setLargeIcon(f.imagen)
+                    .setStyle(new Notification.BigPictureStyle()
+                            .bigPicture(f.imagen)
+                            .bigLargeIcon((android.graphics.Bitmap) null)
+                            .setSummaryText(credito))
+                    .setContentText(texto.replace("\n", " · "))
+                    .setOnlyAlertOnce(true);
+            if (!f.enlace.isEmpty()) {
+                PendingIntent piFoto = PendingIntent.getActivity(this, id * 2 + 7,
+                        new Intent(Intent.ACTION_VIEW, Uri.parse(f.enlace)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                nb.addAction(new Notification.Action.Builder(null, "📷 Foto", piFoto).build());
+            }
+            nm.notify(id, nb.build());
+            Depuracion.log(this, "foto", "añadida (" + credito + ")");
+        } catch (Exception e) {
+            Depuracion.log(this, "foto", "error " + e);
+        }
+    }
+
     /** En casa (wifi) o en interior (GPS), sin avisar; salvo las alertas que piden avisar igualmente. */
     private boolean silenciar(Alerta al) {
         return !al.tambienEnCasa && (Casa.enCasa(this) || AireLibre.dentro(this));
@@ -917,7 +943,7 @@ public class VigilanciaService extends Service {
         PendingIntent piAl = PendingIntent.getActivity(this, idAviso * 2 + 1, verAl,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Notification n = new Notification.Builder(this, canal)
+        Notification.Builder nb = new Notification.Builder(this, canal)
                 .setSmallIcon(R.drawable.ic_avion)
                 .setContentTitle(titulo)
                 .setSubText(nombreAlerta)
@@ -926,16 +952,21 @@ public class VigilanciaService extends Service {
                 .setContentIntent(piFr24)
                 .addAction(new Notification.Action.Builder(null, "Flightradar24", piFr24).build())
                 .addAction(new Notification.Action.Builder(null, "airplanes.live", piAl).build())
-                .setAutoCancel(true)
-                .build();
+                .setAutoCancel(true);
 
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (silencio) {
             Depuracion.log(this, "AVISO", (Casa.enCasa(this) ? "🏠 en casa" : "🏢 en interior")
                     + ", sin notificar: " + titulo + " · " + nombreAlerta);
         } else {
-            nm.notify(idAviso++, n);
+            final int idEste = idAviso++;
+            nm.notify(idEste, nb.build());
             Depuracion.log(this, "AVISO", titulo + " · " + nombreAlerta + (llegada != null ? " · " + llegada : ""));
+            // La foto llega un momento después: se añade al mismo aviso sin volver a sonar
+            if (Ajustes.prefs(this).getBoolean("fotos", true)) {
+                final String texto = cuerpo.toString();
+                handler.post(() -> anadirFoto(nm, nb, idEste, hex, matricula, texto));
+            }
         }
         if (idAviso > 10_000) idAviso = 100;
     }

@@ -235,7 +235,7 @@ public class MainActivity extends Activity {
         diagnostico.setOnClickListener(v -> startActivity(new Intent(this, PermisosActivity.class)));
         col.addView(diagnostico, Ui.ancho(14, this));
 
-        TextView nota = Ui.texto(this, "Datos: adsb.lol, adsb.fi (opendata.adsb.fi) y airplanes.live · rutas de Flightradar24 y adsbdb. "
+        TextView nota = Ui.texto(this, "Datos: adsb.lol, adsb.fi (opendata.adsb.fi) y airplanes.live · fotos de Planespotters.net · rutas de Flightradar24 y adsbdb. "
                 + "Los aparatos que no emiten ADS-B (muchos helicópteros militares o policiales) no aparecen.",
                 12, Ui.TEXTO_SUAVE, false);
         nota.setPadding(dp(4), 0, dp(4), 0);
@@ -338,6 +338,13 @@ public class MainActivity extends Activity {
                 + (PermisosActivity.faltanImprescindibles(this) > 0 ? "  ⚠️ faltan " + PermisosActivity.faltanImprescindibles(this) : "  ✅"));
         permisos.setOnClickListener(v -> startActivity(new Intent(this, PermisosActivity.class)));
         l.addView(permisos, Ui.ancho(4, this));
+        Switch swFotos = new Switch(this);
+        swFotos.setText("📷 Foto del avión en el aviso");
+        swFotos.setTextSize(15);
+        swFotos.setTextColor(Ui.TEXTO);
+        swFotos.setChecked(Ajustes.prefs(this).getBoolean("fotos", true));
+        swFotos.setOnCheckedChangeListener((b, on) -> Ajustes.prefs(this).edit().putBoolean("fotos", on).apply());
+        l.addView(swFotos, Ui.ancho(10, this));
         TextView casa = Ui.botonSecundario(this, "🏠 Casa e interior"
                 + (Casa.activo(this) || AireLibre.activo(this) ? "  ✅" : ""));
         casa.setOnClickListener(v -> abrirModoCasa());
