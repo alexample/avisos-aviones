@@ -547,11 +547,14 @@ public class VigilanciaService extends Service {
             Fotos.Foto f = Fotos.buscar(hex, matricula);
             if (f == null) { Depuracion.log(this, "foto", "sin foto para " + hex + " / " + matricula); return; }
             String credito = "📷 " + (f.fotografo.isEmpty() ? "Planespotters.net" : f.fotografo + " · Planespotters.net");
-            nb.setLargeIcon(f.imagen)
-                    .setStyle(new Notification.BigPictureStyle()
-                            .bigPicture(f.imagen)
-                            .bigLargeIcon((android.graphics.Bitmap) null)
-                            .setSummaryText(credito))
+            // Desplegado: toda la información de antes + la foto + el crédito (diseño propio)
+            android.widget.RemoteViews grande = new android.widget.RemoteViews(getPackageName(), R.layout.notif_foto);
+            grande.setTextViewText(R.id.texto, texto);
+            grande.setImageViewBitmap(R.id.foto, f.imagen);
+            grande.setTextViewText(R.id.credito, credito);
+            nb.setLargeIcon(f.imagen)                      // plegado: miniatura a la derecha
+                    .setStyle(new Notification.DecoratedCustomViewStyle())
+                    .setCustomBigContentView(grande)
                     .setContentText(texto.replace("\n", " · "))
                     .setOnlyAlertOnce(true);
             if (!f.enlace.isEmpty()) {
