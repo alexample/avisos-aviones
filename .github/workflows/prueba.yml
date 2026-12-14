@@ -1,0 +1,13 @@
+name: Prueba API
+on:
+  push:
+    branches: [prueba-api]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for u in https://api.planespotters.net/pub/photos/hex/4ca303 https://api.planespotters.net/pub/photos/reg/EC-NFI https://api.adsbdb.com/v0/aircraft/4ca303; do
+            echo "RES $u -> $(curl -s -m 20 -A 'AvisosAviones/2.15 (Android; https://github.com/alexample/avisos-aviones)' -o /tmp/o -w '%{http_code}' "$u") $(head -c 700 /tmp/o | tr -d '\n')"
+            sleep 1
+          done
