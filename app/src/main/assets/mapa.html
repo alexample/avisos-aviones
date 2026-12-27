@@ -112,6 +112,13 @@ function actualizar(lista, texto) {
   });
 }
 
+// Mapa pequeño de la pantalla principal: sin leyenda y con el resumen más discreto
+function compacto() {
+  document.getElementById('leyenda').style.display = 'none';
+  var i = document.getElementById('info');
+  i.style.fontSize = '12px'; i.style.padding = '5px 9px'; i.style.right = 'auto';
+}
+
 function centrar() { if (yo) mapa.setView(yo.getLatLng(), mapa.getZoom()); }
 
 if (window.App) App.listo();

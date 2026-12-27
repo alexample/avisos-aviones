@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private TextView boton, estadoTitulo, estadoDetalle, punto;
     private LinearLayout listaAlertas;
     private TextView diagnostico;
+    private MapaVivo mapaVivo;
     private boolean ubicacionPreguntada = false; // para no insistir en bucle si dice que no
 
     private final BroadcastReceiver receptorEstado = new BroadcastReceiver() {
@@ -67,6 +68,7 @@ public class MainActivity extends Activity {
                 + (latido == 0 ? "?" : (System.currentTimeMillis() - latido) / 1000 + " s"));
         if (Ajustes.activo(this) && !Vigilante.vivo(this)) Vigilante.revisar(this, "app");
         pintarDiagnostico();
+        if (mapaVivo != null) mapaVivo.alVolver();
     }
 
     private void pintarDiagnostico() {
@@ -149,10 +151,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (mapaVivo != null) mapaVivo.alSalir();
         unregisterReceiver(receptorEstado);
     }
 
     private int dp(float v) { return Ui.dp(this, v); }
+
+    @Override
+    protected void onDestroy() {
+        if (mapaVivo != null) mapaVivo.destruir();
+        super.onDestroy();
+    }
 
     // ================================================================ interfaz
 
@@ -225,9 +234,30 @@ public class MainActivity extends Activity {
         listaAlertas.setOrientation(LinearLayout.VERTICAL);
         col.addView(listaAlertas, Ui.ancho(4, this));
 
-        TextView mapa = Ui.botonPrincipal(this, "🗺️  Mapa en directo", Ui.AZUL);
-        mapa.setOnClickListener(v -> startActivity(new Intent(this, MapaActivity.class)));
-        col.addView(mapa, Ui.ancho(18, this));
+        // Mapa en directo, visible nada más abrir la app
+        android.widget.FrameLayout marcoMapa = new android.widget.FrameLayout(this);
+        marcoMapa.setBackground(Ui.redondeado(Color.parseColor("#E8EEF5"), 18, this));
+        marcoMapa.setClipToOutline(true);
+        marcoMapa.setElevation(dp(1.5f));
+        android.webkit.WebView webMapa = new android.webkit.WebView(this);
+        // Que al mover el mapa con el dedo no se desplace la pantalla
+        webMapa.setOnTouchListener((v, e) -> { v.getParent().requestDisallowInterceptTouchEvent(true); return false; });
+        marcoMapa.addView(webMapa, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView ampliar = Ui.texto(this, "⤢", 22, Ui.AZUL_OSCURO, true);
+        ampliar.setGravity(Gravity.CENTER);
+        ampliar.setBackground(Ui.pulsable(Color.WHITE, 12, this));
+        ampliar.setElevation(dp(3));
+        ampliar.setOnClickListener(v -> startActivity(new Intent(this, MapaActivity.class)));
+        android.widget.FrameLayout.LayoutParams lpA = new android.widget.FrameLayout.LayoutParams(dp(44), dp(44),
+                Gravity.BOTTOM | Gravity.END);
+        lpA.setMargins(0, 0, dp(10), dp(10));
+        marcoMapa.addView(ampliar, lpA);
+        LinearLayout.LayoutParams lpM = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.42));
+        lpM.topMargin = dp(14);
+        col.addView(marcoMapa, 0, lpM);
+        mapaVivo = new MapaVivo(this, webMapa, true);
 
         TextView historial = Ui.botonSecundario(this, "📋  Historial de pasos");
         historial.setOnClickListener(v -> startActivity(new Intent(this, HistorialActivity.class)));
