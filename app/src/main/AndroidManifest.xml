@@ -50,6 +50,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".MapaActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".HistorialActivity"
             android:exported="false" />
 

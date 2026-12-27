@@ -225,9 +225,13 @@ public class MainActivity extends Activity {
         listaAlertas.setOrientation(LinearLayout.VERTICAL);
         col.addView(listaAlertas, Ui.ancho(4, this));
 
+        TextView mapa = Ui.botonPrincipal(this, "🗺️  Mapa en directo", Ui.AZUL);
+        mapa.setOnClickListener(v -> startActivity(new Intent(this, MapaActivity.class)));
+        col.addView(mapa, Ui.ancho(18, this));
+
         TextView historial = Ui.botonSecundario(this, "📋  Historial de pasos");
         historial.setOnClickListener(v -> startActivity(new Intent(this, HistorialActivity.class)));
-        col.addView(historial, Ui.ancho(18, this));
+        col.addView(historial, Ui.ancho(10, this));
 
         diagnostico = Ui.texto(this, "", 12, Color.parseColor("#9A3412"), false);
         diagnostico.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -235,7 +239,7 @@ public class MainActivity extends Activity {
         diagnostico.setOnClickListener(v -> startActivity(new Intent(this, PermisosActivity.class)));
         col.addView(diagnostico, Ui.ancho(14, this));
 
-        TextView nota = Ui.texto(this, "Datos: adsb.lol, adsb.fi (opendata.adsb.fi) y airplanes.live · fotos de Planespotters.net · rutas de Flightradar24 y adsbdb. "
+        TextView nota = Ui.texto(this, "Datos: adsb.lol, adsb.fi (opendata.adsb.fi) y airplanes.live · fotos de Planespotters.net · mapa © OpenStreetMap · rutas de Flightradar24 y adsbdb. "
                 + "Los aparatos que no emiten ADS-B (muchos helicópteros militares o policiales) no aparecen.",
                 12, Ui.TEXTO_SUAVE, false);
         nota.setPadding(dp(4), 0, dp(4), 0);

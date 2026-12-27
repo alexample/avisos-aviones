@@ -825,7 +825,7 @@ public class VigilanciaService extends Service {
         return todo;
     }
 
-    private static int altitudMetros(JSONObject a) {
+    static int altitudMetros(JSONObject a) {
         double pies = a.optDouble("alt_baro", Double.NaN);
         if (Double.isNaN(pies)) pies = a.optDouble("alt_geom", Double.NaN);
         if (Double.isNaN(pies)) return -1;
@@ -833,7 +833,7 @@ public class VigilanciaService extends Service {
     }
 
     /** Categoría ADS-B A7 = helicóptero / rotor. */
-    private static boolean esHelicoptero(JSONObject a) {
+    static boolean esHelicoptero(JSONObject a) {
         if ("A7".equalsIgnoreCase(a.optString("category"))) return true;
         String desc = a.optString("desc").toUpperCase(Locale.ROOT);
         return desc.contains("HELICOPTER") || desc.contains("ROTOR");
@@ -1153,7 +1153,7 @@ public class VigilanciaService extends Service {
         return p[i];
     }
 
-    private static String textoEmergencia(String squawk, String emergencia) {
+    static String textoEmergencia(String squawk, String emergencia) {
         if ("7700".equals(squawk)) return "EMERGENCIA (7700)";
         if ("7600".equals(squawk)) return "Fallo de radio (7600)";
         if ("7500".equals(squawk)) return "Interferencia ilícita (7500)";

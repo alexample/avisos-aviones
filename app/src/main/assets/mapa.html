@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body, #m { height: 100%; margin: 0; background: #e8eef5; font-family: sans-serif; }
+  #info { position: absolute; z-index: 1000; left: 10px; right: 10px; top: 10px; padding: 8px 12px;
+          background: rgba(11,31,58,.88); color: #fff; border-radius: 12px; font-size: 13px; }
+  #leyenda { position: absolute; z-index: 1000; left: 10px; bottom: 22px; padding: 6px 10px;
+             background: rgba(255,255,255,.92); border-radius: 10px; font-size: 12px; color: #14213D; line-height: 1.5; }
+  .etq { font: 600 11px sans-serif; color: #14213D; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+         white-space: nowrap; margin-left: 16px; margin-top: -6px; }
+  .resaltado svg { filter: drop-shadow(0 0 4px #FACC15) drop-shadow(0 0 2px #FACC15); }
+  .pop b { font-size: 15px; }
+  .pop button { margin-top: 8px; padding: 8px 12px; border: 0; border-radius: 10px; background: #1565C0; color: #fff; font-size: 14px; }
+  #error { display: none; position: absolute; z-index: 1001; top: 40%; left: 20px; right: 20px; text-align: center;
+           background: #fff; padding: 16px; border-radius: 14px; color: #14213D; }
+</style>
+</head>
+<body>
+<div id="m"></div>
+<div id="info">Cargando…</div>
+<div id="leyenda">
+  <span style="color:#1565C0">✈</span> avión ·
+  <span style="color:#EA580C">✈</span> helicóptero ·
+  <span style="color:#7C3AED">✈</span> servicio ·
+  <span style="color:#DC2626">✈</span> emergencia<br>
+  <span style="color:#CA8A04">◉</span> cumple una alerta · línea = próximos 2 min
+</div>
+<div id="error">No se pudo cargar el mapa. Comprueba la conexión a internet.</div>
+<script>
+if (typeof L === 'undefined') {
+  document.getElementById('error').style.display = 'block';
+} else {
+  var mapa = L.map('m', { zoomControl: false, attributionControl: true });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18, attribution: '© OpenStreetMap'
+  }).addTo(mapa);
+  mapa.setView([40.4, -3.7], 9);
+}
+
+var yo = null, yoCirculo = null, zonasCapa = [], marcas = {}, lineas = {}, centrado = false;
+var AVION = 'M21,16v-2l-8,-5V3.5C13,2.67 12.33,2 11.5,2S10,2.67 10,3.5V9l-8,5v2l8,-2.5V19l-2,1.5V22l3.5,-1 3.5,1v-1.5L13,19v-5.5l8,2.5z';
+
+function icono(a) {
+  var color = a.emerg ? '#DC2626' : a.serv ? '#7C3AED' : a.heli ? '#EA580C' : '#1565C0';
+  var tam = a.heli ? 22 : 26;
+  var svg = '<svg width="' + tam + '" height="' + tam + '" viewBox="0 0 24 24" style="transform:rotate(' + (a.rumbo || 0) + 'deg)">'
+          + '<path fill="' + color + '" stroke="#fff" stroke-width="1" d="' + AVION + '"/></svg>';
+  var etq = '<div class="etq">' + (a.nombre || '') + (a.alt >= 0 ? ' · ' + a.alt.toLocaleString('es-ES') + ' m' : '') + '</div>';
+  return L.divIcon({ className: a.cumple ? 'resaltado' : '', html: svg + etq, iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] });
+}
+
+function ficha(a) {
+  var t = '<div class="pop"><b>' + (a.heli ? '🚁 ' : '✈️ ') + (a.nombre || a.hex) + '</b><br>';
+  if (a.modelo) t += a.modelo + '<br>';
+  if (a.reg) t += a.reg + (a.oper ? ' · ' + a.oper : '') + '<br>';
+  t += 'A ' + a.dist.toFixed(1).replace('.', ',') + ' km';
+  if (a.alt >= 0) t += ' · ' + a.alt.toLocaleString('es-ES') + ' m';
+  if (a.vel >= 0) t += ' · ' + a.vel + ' km/h';
+  t += '<br>';
+  if (a.serv) t += a.serv + '<br>';
+  if (a.emerg) t += '🚨 ' + a.emerg + '<br>';
+  if (a.alertas) t += '🔔 ' + a.alertas + '<br>';
+  t += '<button onclick="App.abrir(\'' + a.hex + '\')">Ver en Flightradar24</button></div>';
+  return t;
+}
+
+// Llamado desde la app
+function posicion(lat, lon, precision) {
+  if (typeof L === 'undefined') return;
+  var p = [lat, lon];
+  if (!yo) {
+    yo = L.circleMarker(p, { radius: 7, color: '#fff', weight: 2, fillColor: '#2563EB', fillOpacity: 1 }).addTo(mapa);
+    yoCirculo = L.circle(p, { radius: precision, color: '#2563EB', weight: 0, fillOpacity: .12 }).addTo(mapa);
+  } else { yo.setLatLng(p); yoCirculo.setLatLng(p).setRadius(precision); }
+  zonasCapa.forEach(function (z) { z.setLatLng(p); });
+}
+
+function zonas(lista, zoomKm) {
+  if (typeof L === 'undefined' || !yo) return;
+  zonasCapa.forEach(function (z) { mapa.removeLayer(z); });
+  zonasCapa = [];
+  lista.forEach(function (z) {
+    var c = L.circle(yo.getLatLng(), { radius: z.km * 1000, color: z.color, weight: 2, dashArray: z.discontinua ? '6 6' : null, fill: false })
+      .bindTooltip(z.nombre, { sticky: true }).addTo(mapa);
+    zonasCapa.push(c);
+  });
+  if (!centrado) { mapa.fitBounds(yo.getLatLng().toBounds(zoomKm * 2000)); centrado = true; }
+}
+
+function actualizar(lista, texto) {
+  if (typeof L === 'undefined') return;
+  document.getElementById('info').textContent = texto;
+  var vistos = {};
+  lista.forEach(function (a) {
+    vistos[a.hex] = true;
+    var p = [a.lat, a.lon];
+    if (marcas[a.hex]) { marcas[a.hex].setLatLng(p).setIcon(icono(a)); marcas[a.hex].getPopup().setContent(ficha(a)); }
+    else marcas[a.hex] = L.marker(p, { icon: icono(a) }).bindPopup(ficha(a)).addTo(mapa);
+    if (a.fut) {
+      var col = a.cumple ? '#CA8A04' : '#64748B';
+      if (lineas[a.hex]) lineas[a.hex].setLatLngs([p, a.fut]).setStyle({ color: col });
+      else lineas[a.hex] = L.polyline([p, a.fut], { color: col, weight: 2, dashArray: '4 6', opacity: .8 }).addTo(mapa);
+    } else if (lineas[a.hex]) { mapa.removeLayer(lineas[a.hex]); delete lineas[a.hex]; }
+  });
+  Object.keys(marcas).forEach(function (h) {
+    if (!vistos[h]) { mapa.removeLayer(marcas[h]); delete marcas[h]; if (lineas[h]) { mapa.removeLayer(lineas[h]); delete lineas[h]; } }
+  });
+}
+
+function centrar() { if (yo) mapa.setView(yo.getLatLng(), mapa.getZoom()); }
+
+if (window.App) App.listo();
+</script>
+</body>
+</html>
