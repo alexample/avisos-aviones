@@ -574,8 +574,14 @@ public class VigilanciaService extends Service {
             grande.setTextViewText(R.id.texto, texto);
             grande.setImageViewBitmap(R.id.foto, f.imagen);
             grande.setTextViewText(R.id.credito, credito);
-            nb.setLargeIcon(f.imagen)                      // plegado: miniatura a la derecha
-                    .setStyle(new Notification.DecoratedCustomViewStyle())
+            // Dos versiones en el mismo aviso:
+            //  - el estilo estándar "con foto" (BigPicture), que es lo que leen el reloj y otros dispositivos;
+            //  - el diseño propio con toda la información, que es lo que pinta el móvil al desplegarlo.
+            nb.setLargeIcon(f.imagen)                      // plegado en el móvil: miniatura a la derecha
+                    .setStyle(new Notification.BigPictureStyle()
+                            .bigPicture(f.imagen)
+                            .bigLargeIcon((android.graphics.Bitmap) null)
+                            .setSummaryText(texto.replace("\n", " · ") + " · " + credito))
                     .setCustomBigContentView(grande)
                     .setContentText(texto.replace("\n", " · "))
                     .setOnlyAlertOnce(true);
