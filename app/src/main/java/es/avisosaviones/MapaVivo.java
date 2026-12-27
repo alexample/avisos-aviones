@@ -190,6 +190,12 @@ final class MapaVivo {
         if (listo) ui.post(this::enviarPosicionYZonas);
         double radio = radioConsultaKm();
         JSONArray ac = descargar(l.getLatitude(), l.getLongitude(), (int) Math.ceil(radio / 1.852));
+        // Rutas del día (Flightradar24), como mucho una vez por minuto
+        if (System.currentTimeMillis() - ultimaFr24 > 60_000L) {
+            ultimaFr24 = System.currentTimeMillis();
+            cargarRutasFr24(l.getLatitude(), l.getLongitude(), radio);
+        }
+        int consultasAdsbdb = 0;
         List<Alerta> activas = new ArrayList<>();
         for (Alerta al : Alertas.cargar(act)) if (al.activa) activas.add(al);
 
@@ -247,6 +253,25 @@ final class MapaVivo {
             }
             o.put("modelo", desc);
             o.put("oper", a.optString("ownOp", "").trim());
+            // Origen y destino: FR24 (ruta real del día) o, si no, adsbdb (ruta habitual del indicativo)
+            String[] r = rutasFr24.get(hex.toUpperCase(Locale.ROOT));
+            String origen = r != null ? r[0] : "", destino = r != null ? r[1] : "", vuelo = r != null ? r[2] : "";
+            if ((origen.isEmpty() || destino.isEmpty()) && !av.indicativo.isEmpty()) {
+                String[] rc = rutasIndicativo.get(av.indicativo);
+                if (rc == null && consultasAdsbdb < 4) {
+                    consultasAdsbdb++;
+                    rc = rutaAdsbdb(av.indicativo);
+                    rutasIndicativo.put(av.indicativo, rc);
+                }
+                if (rc != null && rc.length == 3 && !rc[0].isEmpty()) {
+                    origen = rc[0]; destino = rc[1];
+                    if (vuelo.isEmpty()) vuelo = rc[2];
+                }
+            }
+            if (!origen.isEmpty() && !destino.isEmpty()) {
+                o.put("ruta", Aeropuertos.etiqueta(act, origen) + " → " + Aeropuertos.etiqueta(act, destino));
+            }
+            if (!vuelo.isEmpty() && !vuelo.equalsIgnoreCase(av.indicativo)) o.put("vuelo", vuelo);
             if (!av.servicio.isEmpty()) o.put("serv", Servicios.legible(av.servicio));
             if (emerg != null) o.put("emerg", emerg);
             if (nombresAlertas.length() > 0) { o.put("cumple", true); o.put("alertas", nombresAlertas.toString()); }
@@ -265,6 +290,77 @@ final class MapaVivo {
                 + " cumplen tus alertas · " + hora;
         final String datos = salida.toString();
         ui.post(() -> js("actualizar(" + datos + "," + JSONObject.quote(texto) + ")"));
+    }
+
+    // ------------------------------------------------------------ rutas
+
+    private final Map<String, String[]> rutasFr24 = new java.util.concurrent.ConcurrentHashMap<>();   // hex → {orig, dest, vuelo}
+    private final Map<String, String[]> rutasIndicativo = new java.util.concurrent.ConcurrentHashMap<>(); // indicativo → idem
+    private long ultimaFr24 = 0;
+
+    private void cargarRutasFr24(double lat, double lon, double radioKm) {
+        try {
+            double dLat = radioKm / 111.0 + 0.05;
+            double dLon = radioKm / (111.0 * Math.max(0.2, Math.cos(Math.toRadians(lat)))) + 0.05;
+            String url = String.format(Locale.US,
+                    "https://data-cloud.flightradar24.com/zones/fcgi/feed.js?bounds=%.4f,%.4f,%.4f,%.4f"
+                            + "&faa=1&satellite=1&mlat=1&flarm=1&adsb=1&gnd=0&air=1&vehicles=0&estimated=1"
+                            + "&maxage=14400&gliders=1&stats=0",
+                    lat + dLat, lat - dLat, lon - dLon, lon + dLon);
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(6_000);
+            c.setReadTimeout(8_000);
+            c.setRequestProperty("User-Agent", AbrirFr24Activity.UA_NAVEGADOR);
+            c.setRequestProperty("Referer", "https://www.flightradar24.com/");
+            c.setRequestProperty("Origin", "https://www.flightradar24.com");
+            if (c.getResponseCode() != 200) return;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader rd = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                String linea;
+                while ((linea = rd.readLine()) != null) sb.append(linea);
+            }
+            JSONObject json = new JSONObject(sb.toString());
+            java.util.Iterator<String> it = json.keys();
+            while (it.hasNext()) {
+                JSONArray v = json.optJSONArray(it.next());
+                if (v == null || v.length() < 17) continue;
+                String hex = v.optString(0, "").toUpperCase(Locale.ROOT);
+                if (hex.isEmpty()) continue;
+                rutasFr24.put(hex, new String[]{v.optString(11, "").trim(), v.optString(12, "").trim(), v.optString(13, "").trim()});
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** {origen, destino, vuelo} habituales del indicativo según adsbdb.com, o {"","",""}. */
+    private static String[] rutaAdsbdb(String indicativo) {
+        String[] vacio = {"", "", ""};
+        try {
+            String clave = indicativo.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+            if (clave.isEmpty()) return vacio;
+            HttpURLConnection c = (HttpURLConnection) new URL("https://api.adsbdb.com/v0/callsign/" + clave).openConnection();
+            c.setConnectTimeout(5_000);
+            c.setReadTimeout(6_000);
+            c.setRequestProperty("User-Agent", "AvisosAviones/2.21 (Android)");
+            if (c.getResponseCode() != 200) return vacio;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader rd = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                String linea;
+                while ((linea = rd.readLine()) != null) sb.append(linea);
+            }
+            JSONObject fr = new JSONObject(sb.toString()).optJSONObject("response");
+            if (fr != null) fr = fr.optJSONObject("flightroute");
+            if (fr == null) return vacio;
+            return new String[]{codigo(fr.optJSONObject("origin")), codigo(fr.optJSONObject("destination")),
+                    fr.optString("callsign_iata", "").trim()};
+        } catch (Exception e) {
+            return vacio;
+        }
+    }
+
+    private static String codigo(JSONObject ap) {
+        if (ap == null) return "";
+        String iata = ap.optString("iata_code", "").trim();
+        return iata.isEmpty() ? ap.optString("icao_code", "").trim() : iata;
     }
 
     private JSONArray descargar(double lat, double lon, int nm) throws Exception {

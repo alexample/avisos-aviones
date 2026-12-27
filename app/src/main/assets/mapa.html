@@ -55,7 +55,9 @@ function icono(a) {
 }
 
 function ficha(a) {
-  var t = '<div class="pop"><b>' + (a.heli ? '🚁 ' : '✈️ ') + (a.nombre || a.hex) + '</b><br>';
+  var t = '<div class="pop"><b>' + (a.heli ? '🚁 ' : '✈️ ') + (a.nombre || a.hex) + '</b>'
+        + (a.vuelo ? ' · ' + a.vuelo : '') + '<br>';
+  if (a.ruta) t += '🛫 ' + a.ruta + '<br>';
   if (a.modelo) t += a.modelo + '<br>';
   if (a.reg) t += a.reg + (a.oper ? ' · ' + a.oper : '') + '<br>';
   t += 'A ' + a.dist.toFixed(1).replace('.', ',') + ' km';
