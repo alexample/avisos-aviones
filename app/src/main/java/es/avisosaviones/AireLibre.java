@@ -39,6 +39,10 @@ final class AireLibre {
     private boolean midiendo = false;
     private final List<Float> mejores = new ArrayList<>();   // señal de los 4 mejores satélites, por lectura
     private int maxFuertes = 0, maxVistos = 0;
+    private int maxCuadrantes = 0;   // direcciones (N, E, S, O) de las que llegan satélites fuertes
+    private int maxCenitales = 0;    // satélites fuertes en lo alto del cielo (el techo los tapa)
+    private static final float FUERTE = 30f;      // dB-Hz
+    private static final float ALTO = 55f;        // grados de elevación
 
     AireLibre(Context c) {
         this.c = c.getApplicationContext();
@@ -46,14 +50,18 @@ final class AireLibre {
     }
 
     static boolean activo(Context c) { return Ajustes.prefs(c).getBoolean(CLAVE_ACTIVO, false); }
+    /** Estricto: si no está claro que estás fuera, no avisar. */
+    static boolean estricto(Context c) { return Ajustes.prefs(c).getBoolean("aire_estricto", true); }
+    static void estricto(Context c, boolean on) { Ajustes.prefs(c).edit().putBoolean("aire_estricto", on).apply(); }
     static void activar(Context c, boolean on) { Ajustes.prefs(c).edit().putBoolean(CLAVE_ACTIVO, on).apply(); }
 
     /** ¿Hay que silenciar por estar dentro? (si no se sabe, no se silencia: mejor avisar de más) */
     static boolean dentro(Context c) {
         if (!activo(c)) return false;
         long hora = Math.max(Ajustes.prefs(c).getLong(HORA, 0), Ajustes.prefs(c).getLong(CONFIRMADA, 0));
-        return "dentro".equals(Ajustes.prefs(c).getString(ESTADO, ""))
-                && System.currentTimeMillis() - hora < VALIDO_MS;
+        String e = Ajustes.prefs(c).getString(ESTADO, "");
+        boolean silenciar = "dentro".equals(e) || ("dudoso".equals(e) && estricto(c));
+        return silenciar && System.currentTimeMillis() - hora < VALIDO_MS;
     }
 
     /** "🌳 al aire libre (9 satélites fuertes, 36 dB) · hace 1 min" para mostrar. */
@@ -62,7 +70,9 @@ final class AireLibre {
         long hora = Math.max(Ajustes.prefs(c).getLong(HORA, 0), Ajustes.prefs(c).getLong(CONFIRMADA, 0));
         if (hora == 0) return "sin medir todavía";
         long min = (System.currentTimeMillis() - hora) / 60_000L;
-        String que = "fuera".equals(e) ? "🌳 al aire libre" : "dentro".equals(e) ? "🏢 en interior" : "❔ no está claro";
+        String que = "fuera".equals(e) ? "🌳 al aire libre" : "dentro".equals(e) ? "🏢 en interior"
+                : "dudoso".equals(e) ? (estricto(c) ? "❔ no está claro (en silencio)" : "❔ no está claro (avisa)")
+                : "❔ sin dato";
         return que + " (" + Ajustes.prefs(c).getString(DETALLE, "") + ") · " + (min < 1 ? "ahora" : "hace " + min + " min");
     }
 
@@ -100,13 +110,24 @@ final class AireLibre {
     private final GnssStatus.Callback estado = new GnssStatus.Callback() {
         @Override public void onSatelliteStatusChanged(GnssStatus s) {
             List<Float> senales = new ArrayList<>();
-            int fuertes = 0;
+            int fuertes = 0, cenitales = 0;
+            boolean[] cuadrante = new boolean[4];
             for (int i = 0; i < s.getSatelliteCount(); i++) {
                 float cn0 = s.getCn0DbHz(i);
                 if (cn0 <= 0) continue;
                 senales.add(cn0);
-                if (cn0 >= 30) fuertes++;
+                if (cn0 >= FUERTE) {
+                    fuertes++;
+                    float elev = s.getElevationDegrees(i), az = s.getAzimuthDegrees(i);
+                    if (elev >= ALTO) cenitales++;
+                    // Los muy altos no cuentan para la dirección (están "encima", no en un lado)
+                    else if (elev > 5) cuadrante[(int) (((az % 360) + 360) % 360 / 90) % 4] = true;
+                }
             }
+            int nCuad = 0;
+            for (boolean q : cuadrante) if (q) nCuad++;
+            maxCuadrantes = Math.max(maxCuadrantes, nCuad);
+            maxCenitales = Math.max(maxCenitales, cenitales);
             Collections.sort(senales, Collections.reverseOrder());
             float suma = 0;
             int n = Math.min(4, senales.size());
@@ -139,6 +160,8 @@ final class AireLibre {
         mejores.clear();
         maxFuertes = 0;
         maxVistos = 0;
+        maxCuadrantes = 0;
+        maxCenitales = 0;
         try {
             lm.registerGnssStatusCallback(estado, h);
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, nada, h.getLooper());
@@ -157,17 +180,18 @@ final class AireLibre {
         // Se usa la mejor lectura (el GPS tarda unos segundos en "ver" los satélites)
         float mejor = 0;
         for (float m : mejores) mejor = Math.max(mejor, m);
-        String detalle = String.format(Locale.getDefault(), "%d satélites fuertes de %d, %.0f dB", maxFuertes, maxVistos, mejor);
+        String detalle = String.format(Locale.getDefault(), "%d fuertes de %d · %d/4 direcciones · %d encima · %.0f dB",
+                maxFuertes, maxVistos, maxCuadrantes, maxCenitales, mejor);
         String e;
         if (mejores.isEmpty()) {
             e = "dentro"; // ni un satélite en 20 s: casi seguro bajo techo
             detalle = "sin satélites";
-        } else if (mejor >= 30 && maxFuertes >= 4) {
-            e = "fuera";
-        } else if (mejor < 25 || maxFuertes <= 1) {
-            e = "dentro";
+        } else if (maxFuertes >= 7 && maxCuadrantes >= 3 && maxCenitales >= 1 && mejor >= 33) {
+            e = "fuera";  // señal fuerte de todas partes y también desde arriba: cielo abierto
+        } else if (maxFuertes <= 3 || maxCuadrantes <= 1 || mejor < 27 || (maxCenitales == 0 && maxFuertes < 7)) {
+            e = "dentro"; // pocos, de un solo lado (una ventana) o sin nada encima (hay techo)
         } else {
-            e = ""; // ventana, balcón, calle estrecha…: no se sabe
+            e = "dudoso"; // balcón, terraza, calle estrecha…
         }
         guardar(e, detalle);
         Depuracion.log(c, "aire libre", descripcion(c));

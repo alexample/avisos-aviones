@@ -446,10 +446,11 @@ public class MainActivity extends Activity {
 
         // ---- Solo al aire libre (GPS)
         l.addView(Ui.texto(this, "🌳 Solo al aire libre", 16, Ui.TEXTO, true), Ui.ancho(22, this));
-        l.addView(Ui.texto(this, "Distingue si estás en la calle o dentro de un edificio por la señal GPS "
-                + "(al aire libre se ven muchos satélites con señal fuerte). Dentro, los avisos salen en silencio. "
+        l.addView(Ui.texto(this, "Distingue si estás en la calle o dentro de un edificio por la señal GPS: al aire libre llegan "
+                + "satélites fuertes de todas direcciones y también desde arriba; junto a una ventana, solo de un lado "
+                + "y el techo tapa los de encima. Dentro, los avisos salen en silencio. "
                 + "Enciende el GPS unos 20 s cada 3 min solo si te has movido; quieto o con el wifi de casa no lo usa. "
-                + "Si no está claro, avisa.",
+                + "Si no está claro, depende de «Estricto».",
                 13, Ui.TEXTO_SUAVE, false), Ui.ancho(4, this));
         Switch swAire = new Switch(this);
         swAire.setText("Avisar solo al aire libre");
@@ -458,6 +459,13 @@ public class MainActivity extends Activity {
         swAire.setChecked(AireLibre.activo(this));
         swAire.setOnCheckedChangeListener((b, on) -> AireLibre.activar(this, on));
         l.addView(swAire, Ui.ancho(8, this));
+        Switch swEstricto = new Switch(this);
+        swEstricto.setText("Estricto: si hay duda, no avisar");
+        swEstricto.setTextSize(15);
+        swEstricto.setTextColor(Ui.TEXTO);
+        swEstricto.setChecked(AireLibre.estricto(this));
+        swEstricto.setOnCheckedChangeListener((b, on) -> AireLibre.estricto(this, on));
+        l.addView(swEstricto, Ui.ancho(6, this));
         l.addView(Ui.texto(this, "Última medida: " + AireLibre.descripcion(this), 13, Ui.TEXTO, false), Ui.ancho(6, this));
 
         ScrollView marco = new ScrollView(this);
