@@ -564,37 +564,32 @@ public class VigilanciaService extends Service {
     private String ultimoTextoFijo = "";
 
     /** Pone la foto (Planespotters.net, con el crédito del fotógrafo) en un aviso ya enviado. */
-    private void anadirFoto(NotificationManager nm, Notification.Builder nb, int id, String hex, String matricula, String texto) {
-        try {
-            Fotos.Foto f = Fotos.buscar(hex, matricula);
-            if (f == null) { Depuracion.log(this, "foto", "sin foto para " + hex + " / " + matricula); return; }
-            String credito = "📷 " + (f.fotografo.isEmpty() ? "Planespotters.net" : f.fotografo + " · Planespotters.net");
-            // Desplegado: toda la información de antes + la foto + el crédito (diseño propio)
-            android.widget.RemoteViews grande = new android.widget.RemoteViews(getPackageName(), R.layout.notif_foto);
-            grande.setTextViewText(R.id.texto, texto);
-            grande.setImageViewBitmap(R.id.foto, f.imagen);
-            grande.setTextViewText(R.id.credito, credito);
-            // Dos versiones en el mismo aviso:
-            //  - el estilo estándar "con foto" (BigPicture), que es lo que leen el reloj y otros dispositivos;
-            //  - el diseño propio con toda la información, que es lo que pinta el móvil al desplegarlo.
-            nb.setLargeIcon(f.imagen)                      // plegado en el móvil: miniatura a la derecha
-                    .setStyle(new Notification.BigPictureStyle()
-                            .bigPicture(f.imagen)
-                            .bigLargeIcon((android.graphics.Bitmap) null)
-                            .setSummaryText(texto.replace("\n", " · ") + " · " + credito))
-                    .setCustomBigContentView(grande)
-                    .setContentText(texto.replace("\n", " · "))
-                    .setOnlyAlertOnce(true);
-            if (!f.enlace.isEmpty()) {
-                PendingIntent piFoto = PendingIntent.getActivity(this, id * 2 + 7,
-                        new Intent(Intent.ACTION_VIEW, Uri.parse(f.enlace)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-                nb.addAction(new Notification.Action.Builder(null, "📷 Foto", piFoto).build());
-            }
-            nm.notify(id, nb.build());
-            Depuracion.log(this, "foto", "añadida (" + credito + ")");
-        } catch (Exception e) {
-            Depuracion.log(this, "foto", "error " + e);
+    /** Para buscar fotos sin bloquear la vigilancia más de lo justo. */
+    private static final java.util.concurrent.ExecutorService FOTOS = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** Pone la foto (con el crédito del fotógrafo) en el aviso que se está montando. */
+    private void ponerFoto(Notification.Builder nb, Fotos.Foto f, int id, String texto) {
+        String credito = "📷 " + (f.fotografo.isEmpty() ? "Planespotters.net" : f.fotografo + " · Planespotters.net");
+        // Desplegado en el móvil: toda la información + la foto + el crédito (diseño propio)
+        android.widget.RemoteViews grande = new android.widget.RemoteViews(getPackageName(), R.layout.notif_foto);
+        grande.setTextViewText(R.id.texto, texto);
+        grande.setImageViewBitmap(R.id.foto, f.imagen);
+        grande.setTextViewText(R.id.credito, credito);
+        // Dos versiones en el mismo aviso:
+        //  - el estilo estándar "con foto" (BigPicture), que es lo que leen el reloj y otros dispositivos;
+        //  - el diseño propio con toda la información, que es lo que pinta el móvil al desplegarlo.
+        nb.setLargeIcon(f.imagen)
+                .setStyle(new Notification.BigPictureStyle()
+                        .bigPicture(f.imagen)
+                        .bigLargeIcon((android.graphics.Bitmap) null)
+                        .setSummaryText(texto.replace("\n", " · ") + " · " + credito))
+                .setCustomBigContentView(grande)
+                .setContentText(texto.replace("\n", " · "));
+        if (!f.enlace.isEmpty()) {
+            PendingIntent piFoto = PendingIntent.getActivity(this, id * 2 + 7,
+                    new Intent(Intent.ACTION_VIEW, Uri.parse(f.enlace)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            nb.addAction(new Notification.Action.Builder(null, "📷 Foto", piFoto).build());
         }
     }
 
@@ -991,12 +986,40 @@ public class VigilanciaService extends Service {
                     + ", sin notificar: " + titulo + " · " + nombreAlerta);
         } else {
             final int idEste = idAviso++;
-            nm.notify(idEste, nb.build());
-            Depuracion.log(this, "AVISO", titulo + " · " + nombreAlerta + (llegada != null ? " · " + llegada : ""));
-            // La foto llega un momento después: se añade al mismo aviso sin volver a sonar
+            final String texto = cuerpo.toString();
+            java.util.concurrent.Future<Fotos.Foto> pendiente = null;
+            Fotos.Foto foto = null;
             if (Ajustes.prefs(this).getBoolean("fotos", true)) {
-                final String texto = cuerpo.toString();
-                handler.post(() -> anadirFoto(nm, nb, idEste, hex, matricula, texto));
+                // Esperar un poco a la foto: el reloj solo copia bien el aviso la PRIMERA vez que llega,
+                // así que es mejor que salga ya con ella (si está guardada, es inmediato)
+                pendiente = FOTOS.submit(() -> Fotos.buscar(hex, matricula));
+                try {
+                    foto = pendiente.get(3, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.util.concurrent.TimeoutException te) {
+                    Depuracion.log(this, "foto", "tarda más de 3 s: el aviso sale ya y la foto se añadirá después");
+                } catch (Exception ignored) {}
+            }
+            if (foto != null) ponerFoto(nb, foto, idEste, texto);
+            nm.notify(idEste, nb.build());
+            Depuracion.log(this, "AVISO", titulo + " · " + nombreAlerta + (llegada != null ? " · " + llegada : "")
+                    + (foto != null ? " · 📷 con foto" : ""));
+            if (foto == null && pendiente != null && !pendiente.isDone()) {
+                // Llegó tarde: se añade al mismo aviso sin volver a sonar (en el móvil se verá; el reloj, según el modelo)
+                final java.util.concurrent.Future<Fotos.Foto> fut = pendiente;
+                FOTOS.submit(() -> {
+                    try {
+                        Fotos.Foto tarde = fut.get(20, java.util.concurrent.TimeUnit.SECONDS);
+                        if (tarde == null) return;
+                        ponerFoto(nb, tarde, idEste, texto);
+                        nb.setOnlyAlertOnce(true);
+                        nm.notify(idEste, nb.build());
+                        Depuracion.log(this, "foto", "añadida después al aviso");
+                    } catch (Exception e) {
+                        Depuracion.log(this, "foto", "no llegó: " + e.getClass().getSimpleName());
+                    }
+                });
+            } else if (foto == null && pendiente != null) {
+                Depuracion.log(this, "foto", "sin foto en Planespotters para " + hex + " / " + matricula);
             }
         }
         if (idAviso > 10_000) idAviso = 100;
