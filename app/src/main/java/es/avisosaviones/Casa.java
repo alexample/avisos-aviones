@@ -24,11 +24,16 @@ final class Casa {
     private static final String WIFIS = "casa_wifis";
     private static volatile String ssidVisto = null;   // lo que nos cuenta Android al cambiar de red
     private static ConnectivityManager.NetworkCallback escucha;
+    /** Lo que hacer al desconectarse del wifi (la vigilancia lo usa para reanudarse al momento al salir de casa). */
+    static volatile Runnable alSalirDelWifi;
 
     private Casa() {}
 
     static boolean activo(Context c) { return Ajustes.prefs(c).getBoolean(ACTIVO, false); }
     static void activar(Context c, boolean on) { Ajustes.prefs(c).edit().putBoolean(ACTIVO, on).apply(); }
+    /** En casa: true = pausar la vigilancia (ahorra batería); false = seguir vigilando en silencio. */
+    static boolean pausar(Context c) { return Ajustes.prefs(c).getBoolean("casa_pausar", false); }
+    static void pausar(Context c, boolean on) { Ajustes.prefs(c).edit().putBoolean("casa_pausar", on).apply(); }
 
     static List<String> wifis(Context c) {
         List<String> l = new ArrayList<>();
@@ -83,7 +88,11 @@ final class Casa {
                 @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities cap) {
                     if (cap.getTransportInfo() instanceof WifiInfo) ssidVisto = ((WifiInfo) cap.getTransportInfo()).getSSID();
                 }
-                @Override public void onLost(Network n) { ssidVisto = null; }
+                @Override public void onLost(Network n) {
+                    ssidVisto = null;
+                    Runnable r = alSalirDelWifi;
+                    if (r != null) r.run();
+                }
             };
             cm.registerNetworkCallback(new NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), escucha);

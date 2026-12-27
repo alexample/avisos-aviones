@@ -393,9 +393,9 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(dp(24), dp(8), dp(24), 0);
-        l.addView(Ui.texto(this, "Con el móvil conectado a uno de estos wifis, los avisos salen en silencio "
-                + "(se siguen apuntando en el historial). Cada alerta puede avisar igualmente si activas "
-                + "«Avisar también en casa».", 13, Ui.TEXTO_SUAVE, false));
+        l.addView(Ui.texto(this, "Con el móvil conectado a uno de estos wifis estás «en casa»: la app sigue en silencio "
+                + "o se pausa, como elijas. Cada alerta puede avisar igualmente si activas "
+                + "«Avisar también en casa o en interior».", 13, Ui.TEXTO_SUAVE, false));
         Switch sw = new Switch(this);
         sw.setText("Modo casa");
         sw.setTextSize(16);
@@ -403,6 +403,20 @@ public class MainActivity extends Activity {
         sw.setChecked(Casa.activo(this));
         sw.setOnCheckedChangeListener((b, on) -> Casa.activar(this, on));
         l.addView(sw, Ui.ancho(12, this));
+
+        l.addView(Ui.texto(this, "Al estar en casa:", 14, Ui.TEXTO, true), Ui.ancho(10, this));
+        android.widget.RadioGroup modo = new android.widget.RadioGroup(this);
+        android.widget.RadioButton rbSilencio = new android.widget.RadioButton(this);
+        rbSilencio.setId(2001);
+        rbSilencio.setText("Seguir vigilando en silencio (se apunta en el historial)");
+        android.widget.RadioButton rbPausa = new android.widget.RadioButton(this);
+        rbPausa.setId(2002);
+        rbPausa.setText("Pausar la vigilancia (ahorra batería; se reanuda al salir)");
+        modo.addView(rbSilencio);
+        modo.addView(rbPausa);
+        modo.check(Casa.pausar(this) ? 2002 : 2001);
+        modo.setOnCheckedChangeListener((g, id) -> Casa.pausar(this, id == 2002));
+        l.addView(modo, Ui.ancho(4, this));
 
         LinearLayout lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);

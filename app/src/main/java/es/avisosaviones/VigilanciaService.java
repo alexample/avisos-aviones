@@ -174,6 +174,14 @@ public class VigilanciaService extends Service {
         });
         crearCanales();
         Casa.escuchar(this);
+        // Al salir de casa (se pierde el wifi), comprobar al momento en vez de esperar la siguiente vuelta
+        Casa.alSalirDelWifi = () -> {
+            if (handler != null && Casa.activo(this)) {
+                Depuracion.log(this, "casa", "wifi perdido: compruebo ya");
+                handler.removeCallbacks(comprobar);
+                handler.postDelayed(comprobar, 3_000L);
+            }
+        };
         aire = new AireLibre(this);
         hilo = new HandlerThread("vigilancia");
         hilo.start();
@@ -263,6 +271,7 @@ public class VigilanciaService extends Service {
 
     @Override
     public void onDestroy() {
+        Casa.alSalirDelWifi = null;
         Depuracion.log(this, "servicio", "destruido · activo=" + Ajustes.activo(this));
         if (Ajustes.activo(this)) {
             // No lo ha parado el usuario: lo ha cerrado Android
@@ -329,6 +338,19 @@ public class VigilanciaService extends Service {
         List<Alerta> alertas = Alertas.cargar(this);
         List<Alerta> activas = new ArrayList<>();
         for (Alerta al : alertas) if (al.activa) activas.add(al);
+        // Modo casa con pausa: en casa no se vigila nada (ni red ni GPS), salvo las alertas
+        // marcadas "Avisar también en casa o en interior"
+        if (Casa.enCasa(this) && Casa.pausar(this)) {
+            List<Alerta> igualmente = new ArrayList<>();
+            for (Alerta al : activas) if (al.tambienEnCasa) igualmente.add(al);
+            if (igualmente.isEmpty()) {
+                publicarEstado("🏠 En casa: vigilancia en pausa\nWifi «" + Casa.ssidActual(this)
+                        + "» · se reanuda sola al salir de casa");
+                Depuracion.log(this, "casa", "en casa con pausa: no se consulta nada");
+                return 5 * 60_000L; // mirar de vez en cuando si sigues en casa
+            }
+            activas = igualmente;
+        }
         if (activas.isEmpty()) {
             publicarEstado("Sin alertas encendidas\nEnciende alguna en la app");
             return 120_000L;
